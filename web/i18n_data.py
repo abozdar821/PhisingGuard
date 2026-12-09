@@ -1005,6 +1005,7 @@ TEMPLATES = [
      "मैसेज सिर्फ़ आपके सर्वर पर सहेजे जाते हैं। अपलोड की गई फ़ाइलें पढ़कर हटा दी जाती हैं (स्क्रीनशॉट {0} पढ़ता है, इसलिए तस्वीर उस सेवा को भेजी जाती है)।"],
     ["{0} (scanned PDF)", "{0} (PDF escaneado)", "{0} (اسکین شدہ PDF)", "{0} (स्कैन किया गया PDF)"],
     ["{0} (pictures)", "{0} (imágenes)", "{0} (تصاویر)", "{0} (तस्वीरें)"],
+    ["Phone number {0} is from {1}, but the company says it's in {2}", "El número {0} es de {1}, pero la empresa dice que está en {2}", "فون نمبر {0} {1} کا ہے، لیکن کمپنی کہتی ہے کہ وہ {2} میں ہے", "फ़ोन नंबर {0} {1} का है, लेकिन कंपनी कहती है कि वह {2} में है"],
 ]
 
 ACTIONS = [
@@ -1237,6 +1238,7 @@ ACTIONS = [
      "فراڈ کی کوئی واضح علامت نہیں ملی۔ پھر بھی، جو کوڈ یا پاس ورڈ آپ نے خود نہیں مانگا، وہ کبھی کسی کو نہ بتائیں۔",
      "धोखाधड़ी के कोई पक्के संकेत नहीं मिले। फिर भी, जो कोड या पासवर्ड आपने खुद नहीं माँगा, उसे कभी किसी को न बताएँ।"],
     # pay-to-train "training and placement" job scams
+    ["Phone-number check", "Revisión del número de teléfono", "فون نمبر کی جانچ", "फ़ोन नंबर जाँच"],
     ["Pay-to-train job scam", "Estafa de empleo con pago por capacitación", "ٹریننگ فیس والا نوکری فراڈ", "ट्रेनिंग फीस वाला नौकरी धोखा"],
     ["Training-fee detector", "Detector de tarifas de capacitación", "ٹریننگ فیس ڈیٹیکٹر", "ट्रेनिंग फीस डिटेक्टर"],
     ["Pay-to-train \"placement\" email", "Correo de \"colocación\" con capacitación pagada", "پیسے دے کر ٹریننگ والی \"پلیسمنٹ\" ای میل", "पैसे देकर ट्रेनिंग वाला \"प्लेसमेंट\" ईमेल"],

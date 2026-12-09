@@ -569,6 +569,27 @@ function createEngine(D, env) {
     for (const [r, rxs, unless] of TRN.rules) if (rxs.every(rx => rx.test(t)) && !(unless && unless.test(t))) M.add(r.points, r.text);
     return M;
   }
+  // phone number from a different state/province than the company's: same rules as phishguard_soc.PHONE_GEO
+  const GEO = D.PHONE_GEO ? { abbr: D.PHONE_GEO.place_abbr.map(x => new RegExp(x, "g")), name: new RegExp(D.PHONE_GEO.place_name, "g"),
+    byName: Object.fromEntries(Object.entries(D.PHONE_GEO.names).map(([k, v]) => [v.toLowerCase(), k])) } : null;
+  const nanp = num => { let d = String(num || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "1") d = d.slice(1); return d.length === 10 ? d : ""; };
+  function phoneGeoModule(text, tl, sender) {
+    const M = mod();
+    if (!GEO) return M;
+    const home = new Set();
+    for (const rx of GEO.abbr) for (const m of text.matchAll(rx)) home.add(m[1]);
+    for (const m of tl.matchAll(GEO.name)) home.add(GEO.byName[m[1]]);
+    has(tl, Object.keys(D.PHONE_GEO.companies)).forEach(c => home.add(D.PHONE_GEO.companies[c]));
+    if (!home.size) return M;
+    const caller = /[a-z@]/.test(String(sender || "").toLowerCase()) ? "" : nanp(sender);
+    const nums = [...new Set([...(caller ? [caller] : []), ...extractPhones(normalizeText(text)).map(nanp).filter(Boolean)])];
+    const placed = nums.filter(n => !D.PHONE_GEO.toll_free.includes(n.slice(0, 3))).map(n => [n, D.PHONE_GEO.areas[n.slice(0, 3)]]).filter(([, st]) => st);
+    const away = placed.filter(([, st]) => !home.has(st));
+    if (!away.length || !((caller && caller === away[0][0]) || away.length === placed.length)) return M;
+    const [n, st] = away[0], where = [...home].sort().map(h => D.PHONE_GEO.names[h]).join(" / ");
+    M.add(15, `Phone number (${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)} is from ${D.PHONE_GEO.names[st]}, but the company says it's in ${where}`);
+    return M;
+  }
   const NEG = /\b(?:never|not|don'?t|won'?t|do not|will not|cannot|can'?t)\b[^.!?\n]{0,50}/g;
   function vishingModule(text) {
     const M = mod(), kinds = new Set(), t = text.replace(NEG, " "), add = (p, x, k) => { M.add(p, x); kinds.add(k); };
@@ -845,6 +866,7 @@ function createEngine(D, env) {
     take("Lure detector", lure);
     const imm = take("Immigration-scam detector", immigrationModule(t));
     const trn = take("Training-fee detector", trainingFeeModule(t));
+    take("Phone-number check", phoneGeoModule(subject + "\n" + body, t, mode === "call" || mode === "sms" ? rawSender : ""));
     const { M: vishM, kinds: vk } = vishingModule(t);
     const vish = take("Phone-scam detector", vishM), onlyCode = vk.size === 1 && vk.has("code");
     const hdr = take("Email headers", headerModule(sn, headers));

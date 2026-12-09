@@ -599,6 +599,16 @@ benefits = scan("email", "Your offer includes medical, dental and vision coverag
                 "Base salary is $72,000 at a competitive rate.", "HR <hr@company.example>", "Your offer")
 check("an offer letter's benefits list isn't 'insurance marketing spam'", benefits.get("category") != "Insurance marketing spam" and benefits.get("score", 100) < 30, (benefits.get("score"), benefits["ftext"]))
 check("Aptech Staffing (BBB Scam Tracker 902118) is a known job-scam company", "aptech staffing" in m.JOB_COMPANIES)
+geo = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 551-230-0732")
+check("a New Jersey number calling for a Texas company is flagged", any("New Jersey" in f and "Texas" in f for f in geo["ftext"]), geo["ftext"])
+same = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 972-427-7340")
+check("…a Texas number for the same company isn't", not any("is from" in f for f in same["ftext"]), same["ftext"])
+mail = scan("email", "We are based in Houston, Texas. Call me at 201-555-0100.", "a@firm.example", "Hello")
+check("an email that says Texas but gives only a New Jersey number is flagged", any("New Jersey" in f for f in mail["ftext"]), mail["ftext"])
+tn = scan("email", "We help with H1B, TN Sponsorships. Call 201-555-0100.", "a@firm.example", "Hello")
+check("'TN Sponsorships' isn't read as Tennessee", not any("Tennessee" in f for f in tn["ftext"]), tn["ftext"])
+free = scan("email", "Headquartered in New York. Toll free 1-800-555-0100.", "a@firm.example", "Hello")
+check("toll-free numbers have no state", not any("is from" in f for f in free["ftext"]), free["ftext"])
 print(f"\n{len(fails)} failures (after pay-to-train checks)", fails)
 
 # ── documents with pictures and charts: scanned PDFs, screenshots pasted into PDFs / Word, chart clutter ──

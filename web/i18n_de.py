@@ -648,6 +648,7 @@ DE = {
     "If you already entered card details, call your bank to block the card.": "Wenn Sie schon Kartendaten eingegeben haben, rufen Sie Ihre Bank an, um die Karte sperren zu lassen.",
     "No strong scam signals found. Still, never share codes or passwords you didn't request.": "Keine deutlichen Betrugssignale gefunden. Geben Sie trotzdem nie Codes oder Passwörter weiter, die Sie nicht selbst angefordert haben.",
     # pay-to-train "training and placement" job scams
+    "Phone-number check": "Telefonnummern-Prüfung",
     "Pay-to-train job scam": "Jobbetrug mit bezahlter Schulung",
     "Training-fee detector": "Schulungsgebühren-Erkennung",
     "Pay-to-train \"placement\" email": "E-Mail zur „Vermittlung“ mit bezahlter Schulung",
@@ -764,4 +765,5 @@ DE_TEMPLATES = [
     "Nachrichten werden nur auf Ihrem Server gespeichert. Hochgeladene Dateien werden gelesen und danach verworfen (Screenshots liest {0}, daher wird das Bild an diesen Dienst gesendet).",
     "{0} (gescanntes PDF)",
     "{0} (Bilder)",
+    "Die Telefonnummer {0} stammt aus {1}, aber die Firma sagt, sie sitze in {2}",
 ]
