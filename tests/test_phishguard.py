@@ -584,6 +584,23 @@ check("Canada and Pakistan list where to report immigration scams",
       and "immigration" in cfg["report_topics"].get("Immigration / visa fee scam", []))
 print(f"\n{len(fails)} failures (after immigration checks)", fails)
 
+# ── pay-to-train "training and placement" job scams (bench-sales firms that charge an upfront training fee) ──
+ex = next(e for e in m.PG_EXAMPLES if e["key"] == "pay-train")
+r = scan("email", ex["body"], ex["sender"], ex["subject"])
+check("'$600 training fee as security deposit' placement email → likely scam, own category", r.get("score", 0) >= 55 and r.get("category") == "Pay-to-train job scam", (r.get("score"), r.get("category")))
+check("…flags the fee, the 'security deposit', and 'no bond or contract'", any("training" in f and "Charges you" in f for f in r["ftext"])
+      and any("security deposit" in f for f in r["ftext"]) and any("no contract or bond" in f for f in r["ftext"]), r["ftext"])
+call = scan("call", "He quoted my resume and said there is an urgent Data Scientist opening at a client, but he can't tell me the client name. "
+            "100% placement, no contract or bond needs to be signed. 6 weeks training, 2 hours a week, $600 for training. Payroll by their company.")
+check("recruiter call: unnamed client + 100% placement + $600 training → likely scam", call.get("score", 0) >= 55 and call.get("category") == "Pay-to-train job scam", (call.get("score"), call["ftext"]))
+paid = scan("email", "Welcome aboard! Your two weeks of onboarding training are paid, and the company covers all training costs.", "HR <hr@logistics.example>", "First day details")
+check("an employer that pays for training isn't flagged", paid.get("score", 100) < 30, (paid.get("score"), paid["ftext"]))
+benefits = scan("email", "Your offer includes medical, dental and vision coverage, a life insurance policy, 401k matching and 15 days of paid leave. "
+                "Base salary is $72,000 at a competitive rate.", "HR <hr@company.example>", "Your offer")
+check("an offer letter's benefits list isn't 'insurance marketing spam'", benefits.get("category") != "Insurance marketing spam" and benefits.get("score", 100) < 30, (benefits.get("score"), benefits["ftext"]))
+check("Aptech Staffing (BBB Scam Tracker 902118) is a known job-scam company", "aptech staffing" in m.JOB_COMPANIES)
+print(f"\n{len(fails)} failures (after pay-to-train checks)", fails)
+
 # ── documents with pictures and charts: scanned PDFs, screenshots pasted into PDFs / Word, chart clutter ──
 import io as _io, zipfile as _zipfile, shutil as _sh2
 check("chart axis rows are clutter", all(m.chart_noise(x) for x in ["0 20 40 60 80 100", "Jan Feb Mar Apr May Jun", "Q1 Q2 Q3 Q4", "$0 $5k $10k $15k", "10% 20% 30%"]))

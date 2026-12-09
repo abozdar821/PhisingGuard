@@ -907,7 +907,7 @@ PG_NEVER_LEARN = {"google.com", "apple.com", "amazon.com", "paypal.com", "micros
                   "youtube.com", "instagram.com", "whatsapp.com"} | PG_SHORTENERS | RECRUITING_PLATFORMS | FREEMAIL \
                  | {d for c in EMPLOYER_CASES for d in c["official_domains"]}
 
-JOB_COMPANIES = ["sandpiper productions", "sandpiper team", "bergen logistics"]
+JOB_COMPANIES = ["sandpiper productions", "sandpiper team", "bergen logistics", "aptech staffing", "aptechstaffing"]
 JOB_PERSONAS = ["janet charlie"]
 JOB_PHRASES = ["brand ambassador", "video interview", "online interview", "applicant list",
                "reviewed your resume", "human resources team", "competitive pay rate",
@@ -1339,6 +1339,10 @@ _NOTIFY_RE = re.compile(r"request for correspondence|correspondence request|sent
                         r"|(?:message|request|document|voicemail)s? (?:is |are )?(?:waiting|pending|on hold) for you|messages? (?:could not|couldn't) be delivered")
 
 
+# An employee-benefits list (401k, paid leave, dental and vision) mentions insurance without selling it.
+_JOB_BENEFITS_RE = re.compile(r"\b401\s?\(?k\)?|\bpaid (?:leave|time off)\b|\bemployee benefits\b|\bbenefits (?:plan|package)\b|\bdental,? and vision\b")
+
+
 def _content_module(text_l: str, subject: str, mode: str, styled_text: bool = False):
     sc, fl = 0, []
     def add(p, t):
@@ -1360,7 +1364,8 @@ def _content_module(text_l: str, subject: str, mode: str, styled_text: bool = Fa
     fin = _has(text_l, PG_FINANCIAL)
     if len(fin) >= 2: add(15, f"Money-related lures: {', '.join(fin[:3])}")
     ins = _has(text_l, PG_INSURANCE)
-    if len(ins) >= 2 and re.search(r"\bquotes?\b|\bsave\b|\bsavings\b|\bpremiums?\b|\bqualify\b|\brates?\b|\bcompare\b", text_l): add(18, f"Unsolicited insurance offer: {', '.join(ins[:3])}")
+    if len(ins) >= 2 and re.search(r"\bquotes?\b|\bsave\b|\bsavings\b|\bpremiums?\b|\bqualify\b|\brates?\b|\bcompare\b", text_l) \
+            and not _JOB_BENEFITS_RE.search(text_l): add(18, f"Unsolicited insurance offer: {', '.join(ins[:3])}")
     ad = _has(text_l, PG_ADULT)
     if ad: add(30, f"Adult / romance bait: {', '.join(ad[:3])}")
     if _has(text_l, PG_GREETINGS): add(10, "Generic greeting instead of your name")
@@ -1551,6 +1556,64 @@ def _immigration_module(text_l: str):
             fl.append((rule["points"], rule["text"]))
     return sc, fl
 
+
+
+# "Training and placement" (bench-sales) schemes: a staffing firm says it has an urgent opening, often
+# for international students on OPT/CPT, then charges an upfront "training fee" or "security deposit", promises 100%
+# placement and markets you to vendors. Built from a real 2026 email and follow-up call. Plain data, like IMMIGRATION,
+# so the phone app runs the same rules. A rule scores when every "all" pattern matches and its "unless" pattern doesn't.
+TRN_FEE = (r"\btraining (?:fees?|charges?|costs?|amount)\b|\bfees?\b[^.\n]{0,40}\b(?:for|towards?) (?:the |your |our )?(?:training|course|program)\b"
+           r"|\bcharge (?:you|candidates|trainees)\b[^.\n]{0,40}\b(?:fees?|\$\s?\d|\d+ (?:dollars|usd))"
+           r"|\bpay\b[^.\n]{0,30}\b(?:for|towards?) (?:the |your )?training\b|\btraining\b[^.\n]{0,30}\b(?:costs?|is|for) \$\s?\d"
+           r"|\$\s?\d[\d,]*\s*(?:for (?:the |your )?training|training)\b")
+TRN_FREE = (r"\b(?:no|free|zero|without any)\b[^.\n]{0,12}\btraining (?:fees?|costs?|charges?)\b"
+            r"|\btraining\b[^.\n]{0,25}\b(?:is |are )?(?:free|paid|paid for by|covered by|reimbursed|at no cost)\b"
+            r"|\b(?:we|the company|your employer) (?:pays?|covers?|reimburses?) (?:for )?(?:all |the |your )?training\b")
+TRAINING_SCAM = {
+    "topic": (r"\b(?:placement|placed|recruit\w*|staffing|job|jobs|openings?|position|role|client|resume|vendors?|employer"
+              r"|payroll|career|hiring|bench)\b"),
+    "rules": [
+        {"points": 35, "text": "Charges you for \"training\" before you're placed in a job; real employers and staffing firms pay you, not the other way round",
+         "all": [TRN_FEE], "unless": TRN_FREE},
+        {"points": 20, "text": "Calls the fee a refundable \"security deposit\" paid back with your salary; you only get it back if they ever place you",
+         "all": [r"\b(?:security deposit|deposit|refundable)\b",
+                 r"\b(?:returned|refunded|paid back|given back|return(?:ed)? (?:it )?to you)\b[^.\n]{0,50}\b(?:salary|pay ?check|join|placed|placement|project)\b"
+                 r"|\bwith your (?:first )?(?:salary|paycheck)\b"]},
+        {"points": 20, "text": "Promises guaranteed or \"100%\" placement; no recruiter can promise that a client will hire you",
+         "all": [r"\b(?:100\s?%|hundred percent|guaranteed|assured|sure[- ]shot)\s+(?:job\s+)?(?:placements?|hiring|selection|success rate)\b"
+                 r"|\b(?:placement|job) (?:is )?(?:guaranteed|assured)\b"]},
+        {"points": 20, "text": "Says there's no contract or bond to sign, so you'd have nothing in writing to get your money back",
+         "all": [r"\b(?:no |without (?:any |a )?|do not put you in (?:any |a )?|don'?t put you in (?:any |a )?|(?:don'?t|do not|won'?t) (?:need to |have to )?sign (?:any |a )?)(?:bond|contract)s?\b"
+                 r"|\b(?:bond|contract)s? (?:is |are )?not (?:needed|required)\b",
+                 r"\bfees?\b|\$\s?\d|\bdeposit\b|\bpay\b"]},
+        {"points": 20, "text": "Won't name the client or company you'd actually work for",
+         "all": [r"\b(?:can'?t|cannot|can not|won'?t|unable to|not able to|will not|not allowed to|didn'?t|did not|wouldn'?t|refused to)\s+(?:tell|share|name|disclose|reveal|say|give)\b[^.\n]{0,30}\b(?:client|company|employer)\b"
+                 r"|\b(?:client|company|employer)(?:'s)? name\b[^.\n]{0,30}\b(?:confidential|later|undisclosed|not (?:shared|disclosed))\b"
+                 r"|\b(?:undisclosed|confidential|unnamed) (?:client|employer)\b|\bwithout naming the (?:client|company)\b"]},
+        {"points": 15, "text": "Plans to \"market\" you to vendors after training, how bench-sales schemes send out padded resumes",
+         "all": [r"\bmarket(?:ing)? (?:your|you|the) (?:profile|resume|candidates?)\b|\bmarketing (?:team|process)\b|\bprime vendors?\b"
+                 r"|\btier[- ]?one vendors?\b|\bimplementation partners?\b|\bbdm\b|\bon (?:the|our) bench\b",
+                 r"\btraining\b"]},
+        {"points": 15, "text": "Targets international students on OPT/CPT and promises to look after your visa status",
+         "all": [r"\bopt\s*/\s*cpt\b|\bcpt\s*/\s*opt\b|\bopt (?:extension|approval|students?|candidates?|ead)\b|\bstem[- ]opt\b|\bh-?1b\b|\be-?verif(?:y|ied) company\b",
+                 r"\btraining\b|\bplacement\b"]},
+        {"points": 15, "text": "Promises a skilled job (data scientist, developer, analyst) after only a few weeks of part-time training",
+         "all": [r"\b(?:\d{1,2}|one|two|three|four|five|six|eight)\s*(?:-\s*\d{1,2}\s*)?weeks?\b[^.\n]{0,40}\btraining\b|\btraining\b[^.\n]{0,40}\b(?:\d{1,2}|one|two|three|four|five|six|eight)\s*(?:-\s*\d{1,2}\s*)?weeks?\b",
+                 r"\bdata scien\w*|\bdata analyst\b|\bbusiness analyst\b|\bdevops\b|\bdeveloper\b|\bsoftware engineer\b|\bsalesforce\b|\bjava\b|\bqa (?:testers?|engineers?|analysts?)\b|\bcyber ?security\b|\bcloud engineer\b"]},
+    ]}
+_TRN_RX = {"topic": re.compile(TRAINING_SCAM["topic"]),
+           "rules": [(r, [re.compile(x) for x in r["all"]], re.compile(r["unless"]) if r.get("unless") else None) for r in TRAINING_SCAM["rules"]]}
+
+
+def _training_fee_module(text_l: str):
+    sc, fl = 0, []
+    if not _TRN_RX["topic"].search(text_l):
+        return sc, fl
+    for rule, rxs, unless in _TRN_RX["rules"]:
+        if all(rx.search(text_l) for rx in rxs) and not (unless and unless.search(text_l)):
+            sc += rule["points"]
+            fl.append((rule["points"], rule["text"]))
+    return sc, fl
 
 # ══════════════════════════════════════════════════════════════════════════════
 # LANGUAGES — detect the message's language and apply scam rules written in it
@@ -2140,6 +2203,11 @@ PG_ACTIONS["Immigration / visa fee scam"] = [
     "Check your eligibility for free on the government's own immigration website (for Canada: canada.ca) and pay government fees only there.",
     "Before paying any consultant, look up their name and licence number on the official register (for Canada: college-ic.ca; for jobs from Pakistan: a BEOE-licensed promoter).",
     "Report it (see where to report below), and warn family members who may be asked to pay."]
+PG_ACTIONS["Pay-to-train job scam"] = [
+    "Don't pay a \"training fee\" or \"security deposit\" to get a job; real employers and staffing firms pay you.",
+    "Ask for the client's name, a written job description and a signed offer letter before anything else; a real recruiter can give all three.",
+    "Never let anyone send out a resume with experience you don't have; it can cost you the job later, and your visa status if you're on OPT.",
+    "If you're an international student, check with your school's international student office (DSO) before accepting, then report it (see below)."]
 PG_ACTIONS["Spoofed email (failed authentication)"] = [
     "Don't click links, open attachments or reply — the sender's address is forged.",
     "Go to the real company's site or app by typing the address yourself.",
@@ -2271,7 +2339,7 @@ PG_REPORT_TOPICS = {
     "Suspicious link": ["online"], "Known dangerous link": ["online"], "Social media account takeover": ["online"],
     "Toll / delivery fee scam": ["online", "bank"], "Prize or benefit scam": ["bank"], "Government impersonation": ["bank"],
     "Utility shut-off scam": ["bank"], "Health / miracle-cure spam": ["online"],
-    "Immigration / visa fee scam": ["immigration", "bank"],
+    "Immigration / visa fee scam": ["immigration", "bank"], "Pay-to-train job scam": ["online", "bank"],
 }
 
 PG_DEFAULT_ACTIONS = {"call": ["Hang up and call the organisation back on a number you look up yourself.",
@@ -2570,6 +2638,7 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
     lure_sc, lure_fl, kinds = _lure_module(text_l, links, phones)
     take("Lure detector", (lure_sc, lure_fl))
     imm_sc = take("Immigration-scam detector", _immigration_module(text_l))
+    trn_sc = take("Training-fee detector", _training_fee_module(text_l))
     vish_sc, vish_fl, vkinds = _vishing_module(text_l)
     take("Phone-scam detector", (vish_sc, vish_fl))
     hdr_sc = take("Email headers", _header_module(sn, headers))
@@ -2596,6 +2665,8 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
         category = "Known dangerous link"
     elif imp_sc >= 45:
         category = "Fake recruiter (employer impersonation)"
+    elif trn_sc >= 40 and trn_sc >= imm_sc and trn_sc >= vish_sc:
+        category = "Pay-to-train job scam"
     elif imm_sc >= 40 and imm_sc >= vish_sc:
         category = "Immigration / visa fee scam"
     elif ml_sc >= 40 and "immigration" in mkinds:
@@ -2744,6 +2815,9 @@ PG_EXAMPLES = [
     {"key": "imm-fee", "title": "Immigration \"assessment fee\" email", "tag": "PHISH", "mode": "email",
      "sender": "Dana Fields <dana.fields@mail.mapleroute.example>", "subject": "Maple Route, About the process",
      "body": "Good Day Jordan Lee,\nTo immigrate to Canada, here are the steps you need to follow:\n1. Pay your application fees: Pay the required fees to start the assessment on your visa application. Payments are accepted only by debit or credit cards (Visa and MasterCard).\nPersonalized Immigration Assessment - 950 CAD$\nMinimal first Installment - 300 CAD$\nSecond Installment - 650 CAD$\n2. You will gain access to the Online Immigration System (OIS) to track your application.\n9. Receive confirmation from the Canadian Government.\nIt is recommended to consult official government federal corporations like ours for accurate and up-to-date information.\nDana Fields, Immigration Agent"},
+    {"key": "pay-train", "title": "Pay-to-train \"placement\" email", "tag": "JOB", "mode": "email",
+     "sender": "Ravi Kumar <ravi@northpeakstaffing.example>", "subject": "URGENT OPENING in NORTHPEAK STAFFING",
+     "body": "Hello Jordan,\nGreetings from NORTHPEAK STAFFING. We are serving Fortune 500+ organizations all over the USA.\nTRAINING PROCESS: We do not put you in any bond or contract because we charge you an upfront fee of $600 for your training which acts as a security deposit, as it will be returned to you with your salary when you join our client's project.\nMARKETING & PLACEMENT: Strong marketing team with reach to all the prime vendors, resulting in assured placement in 4-6 weeks after we get the OPT/CPT approval.\nSend me your updated resume ASAP.\nRavi Kumar, US IT Recruiter"},
     {"key": "roman-urdu-call", "title": "Roman Urdu: bank caller", "tag": "PHISH", "mode": "call", "sender": "+92 300 1234567", "subject": "",
      "body": "Assalam o alaikum, main bank se baat kar raha hoon. Aap ka account block ho gaya hai, foran apne mobile par aaya hua code bata dein."},
 ]
