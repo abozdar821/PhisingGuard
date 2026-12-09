@@ -21,7 +21,8 @@ Object.values(D.PG_REPORTING || {}).forEach(c => { texts.add(c.name); c.items.fo
 ["Insurance marketing spam", "Adult / romance spam", "Previously confirmed scam", "Suspicious message", "critical", "high", "medium", "low", "info"].forEach(x => texts.add(x));
 ["Short link really goes to parcel-fee.top", "Short link leads to a well-known site: www.youtube.com", "Link passes through 4 redirects before landing on x.top", "Website is only 5 days old: x.top",
  "Website is less than 6 months old (90 days): x.top", "Google Safe Browsing lists this link as dangerous (phishing): x.top", "Live link check",
- "Known dangerous link"].forEach(x => texts.add(x));  // live checks run only on the server, so they're listed here
+ "Known dangerous link", "Company website check", "Phone number (551) 230-0732 from New Jersey isn't on example.com, whose own numbers are from Texas",
+ "Phone number (212) 555-0100 isn't on example.com, which lists (212) 555-0199", "Phone number (972) 427-7340 matches the one listed on example.com"].forEach(x => texts.add(x));  // live checks run only on the server, so they're listed here
 // proper names that are written the same way in that language
 const NAMES = ["FTC: ReportFraud.ftc.gov", "ReportCyber (cyber.gov.au)"];
 const SAME = {es: new Set([...NAMES, "India", "Australia", "Sanchar Saathi: Chakshu", "Anti-Phishing Working Group"]), ur: new Set(NAMES), hi: new Set(NAMES),

@@ -476,7 +476,8 @@ function createEngine(D, env) {
     if ((mode === "sms" || mode === "email") && NOTIFY.test(t)) M.add(15, "Fake \"you have a message / request\" notice that pushes you to click");
     if (/save\s+(?:up\s+to\s+)?\$?\d+|as\s+low\s+as\s+\$?\d+/.test(t)) M.add(12, "Promises a specific savings amount");
     const fin = has(t, D.PG_FINANCIAL); if (fin.length >= 2) M.add(15, `Money-related lures: ${fin.slice(0, 3).join(", ")}`);
-    const ins = has(t, D.PG_INSURANCE); if (ins.length >= 2 && /\bquotes?\b|\bsave\b|\bsavings\b|\bpremiums?\b|\bqualify\b|\brates?\b|\bcompare\b/.test(t)) M.add(18, `Unsolicited insurance offer: ${ins.slice(0, 3).join(", ")}`);
+    const ins = has(t, D.PG_INSURANCE); if (ins.length >= 2 && /\bquotes?\b|\bsave\b|\bsavings\b|\bpremiums?\b|\bqualify\b|\brates?\b|\bcompare\b/.test(t)
+        && !/\b401\s?\(?k\)?|\bpaid (?:leave|time off)\b|\bemployee benefits\b|\bbenefits (?:plan|package)\b|\bdental,? and vision\b/.test(t)) M.add(18, `Unsolicited insurance offer: ${ins.slice(0, 3).join(", ")}`);
     const ad = has(t, D.PG_ADULT); if (ad.length) M.add(30, `Adult / romance bait: ${ad.slice(0, 3).join(", ")}`);
     if (has(t, D.PG_GREETINGS).length) M.add(10, "Generic greeting instead of your name");
     if (subject) {
@@ -557,6 +558,36 @@ function createEngine(D, env) {
     const t = text.replace(IMM.cardVisa, " card ");
     if (!IMM.topic.test(t)) return M;
     for (const [r, rxs, unless] of IMM.rules) if (rxs.every(rx => rx.test(t)) && !(unless && unless.test(t))) M.add(r.points, r.text);
+    return M;
+  }
+  // pay-to-train "training and placement" job scams: data-driven, same rules as phishguard_soc.TRAINING_SCAM
+  const TRN = D.TRAINING_SCAM ? { topic: new RegExp(D.TRAINING_SCAM.topic),
+    rules: D.TRAINING_SCAM.rules.map(r => [r, r.all.map(x => new RegExp(x)), r.unless ? new RegExp(r.unless) : null]) } : null;
+  function trainingFeeModule(t) {
+    const M = mod();
+    if (!TRN || !TRN.topic.test(t)) return M;
+    for (const [r, rxs, unless] of TRN.rules) if (rxs.every(rx => rx.test(t)) && !(unless && unless.test(t))) M.add(r.points, r.text);
+    return M;
+  }
+  // phone number from a different state/province than the company's: same rules as phishguard_soc.PHONE_GEO
+  const GEO = D.PHONE_GEO ? { abbr: D.PHONE_GEO.place_abbr.map(x => new RegExp(x, "g")), name: new RegExp(D.PHONE_GEO.place_name, "g"),
+    byName: Object.fromEntries(Object.entries(D.PHONE_GEO.names).map(([k, v]) => [v.toLowerCase(), k])) } : null;
+  const nanp = num => { let d = String(num || "").replace(/\D/g, ""); if (d.length === 11 && d[0] === "1") d = d.slice(1); return d.length === 10 ? d : ""; };
+  function phoneGeoModule(text, tl, sender) {
+    const M = mod();
+    if (!GEO) return M;
+    const home = new Set();
+    for (const rx of GEO.abbr) for (const m of text.matchAll(rx)) home.add(m[1]);
+    for (const m of tl.matchAll(GEO.name)) home.add(GEO.byName[m[1]]);
+    has(tl, Object.keys(D.PHONE_GEO.companies)).forEach(c => home.add(D.PHONE_GEO.companies[c]));
+    if (!home.size) return M;
+    const caller = /[a-z@]/.test(String(sender || "").toLowerCase()) ? "" : nanp(sender);
+    const nums = [...new Set([...(caller ? [caller] : []), ...extractPhones(normalizeText(text)).map(nanp).filter(Boolean)])];
+    const placed = nums.filter(n => !D.PHONE_GEO.toll_free.includes(n.slice(0, 3))).map(n => [n, D.PHONE_GEO.areas[n.slice(0, 3)]]).filter(([, st]) => st);
+    const away = placed.filter(([, st]) => !home.has(st));
+    if (!away.length || !((caller && caller === away[0][0]) || away.length === placed.length)) return M;
+    const [n, st] = away[0], where = [...home].sort().map(h => D.PHONE_GEO.names[h]).join(" / ");
+    M.add(15, `Phone number (${n.slice(0, 3)}) ${n.slice(3, 6)}-${n.slice(6)} is from ${D.PHONE_GEO.names[st]}, but the company says it's in ${where}`);
     return M;
   }
   const NEG = /\b(?:never|not|don'?t|won'?t|do not|will not|cannot|can'?t)\b[^.!?\n]{0,50}/g;
@@ -834,6 +865,8 @@ function createEngine(D, env) {
     const { M: lure, kinds } = lureModule(t, links, phones);
     take("Lure detector", lure);
     const imm = take("Immigration-scam detector", immigrationModule(t));
+    const trn = take("Training-fee detector", trainingFeeModule(t));
+    take("Phone-number check", phoneGeoModule(subject + "\n" + body, t, mode === "call" || mode === "sms" ? rawSender : ""));
     const { M: vishM, kinds: vk } = vishingModule(t);
     const vish = take("Phone-scam detector", vishM), onlyCode = vk.size === 1 && vk.has("code");
     const hdr = take("Email headers", headerModule(sn, headers));
@@ -850,6 +883,7 @@ function createEngine(D, env) {
     let category = null;
     if (bbb || debt >= 30) category = "Debt collection fraud";
     else if (imp >= 45) category = "Fake recruiter (employer impersonation)";
+    else if (trn >= 40 && trn >= imm && trn >= vish) category = "Pay-to-train job scam";
     else if (imm >= 40 && imm >= vish) category = "Immigration / visa fee scam";
     else if (ml >= 40 && mk.has("immigration")) category = "Immigration / visa fee scam";
     else if (vish >= 40 && (mode === "call" || (vish >= lure.sc && !onlyCode))) category = "Phone scam (vishing)";

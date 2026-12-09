@@ -1044,6 +1044,67 @@ def link_intel(links: list[dict], mode: str):
 PG_LINK_INTEL = link_intel
 
 
+_SITE_PAGES = ("/", "/contact", "/contact-us", "/contact.html", "/contact-us/")
+
+
+def _get_public(url: str, limit: int = 600_000) -> str:
+    """Downloads one page, following up to 3 redirects and only ever to public hosts; returns '' on any failure."""
+    from urllib.parse import urljoin
+    for _ in range(4):
+        u = urlparse(url)
+        if u.scheme not in ("http", "https") or not u.hostname or not _public_host(u.hostname):
+            return ""
+        try:
+            r = _requests.get(url, allow_redirects=False, timeout=5, stream=True,
+                              headers={"User-Agent": "Mozilla/5.0 (PhishGuard website check)"})
+        except Exception:
+            return ""
+        if 300 <= r.status_code < 400 and r.headers.get("Location"):
+            r.close()
+            url = urljoin(url, r.headers["Location"])
+            continue
+        if r.status_code != 200 or "html" not in r.headers.get("Content-Type", "html"):
+            r.close()
+            return ""
+        data = b""
+        for chunk in r.iter_content(65536):
+            data += chunk
+            if len(data) > limit:
+                break
+        r.close()
+        return data.decode(r.encoding or "utf-8", "replace")
+    return ""
+
+
+def page_phones(html: str) -> list[str]:
+    """10-digit US/Canadian numbers on a web page: tel: links first, then the visible text."""
+    import html as _html
+    tel = [_nanp(m) for m in re.findall(r"""href=["']tel:([^"']+)""", html, re.I)]
+    text = _html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", html)))
+    return [n for n in dict.fromkeys(tel + [_nanp(x) for x in extract_phones(normalize_text(text))]) if n]
+
+
+def site_phones(domain: str):
+    """The phone numbers on a company's website (home and contact pages), or None if the site couldn't be read."""
+    if not LOOKUPS or not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,24}", domain or ""):
+        return None
+    def look():
+        pages = []
+        for path in _SITE_PAGES:
+            html = _get_public(f"https://{domain}{path}") or (_get_public(f"https://www.{domain}{path}") if path == "/" else "")
+            if html:
+                pages.append(html)
+            if path == "/" and not html:
+                return None  # no home page: nothing to compare with
+            if len(pages) >= 2:
+                break
+        return [n for n in dict.fromkeys(n for h in pages for n in page_phones(h))]
+    return _cached("site:" + domain, look, 24 * 3600)
+
+
+PG_SITE_PHONES = site_phones
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # ACCESS CONTROL
 # ══════════════════════════════════════════════════════════════════════════════

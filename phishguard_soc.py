@@ -907,7 +907,7 @@ PG_NEVER_LEARN = {"google.com", "apple.com", "amazon.com", "paypal.com", "micros
                   "youtube.com", "instagram.com", "whatsapp.com"} | PG_SHORTENERS | RECRUITING_PLATFORMS | FREEMAIL \
                  | {d for c in EMPLOYER_CASES for d in c["official_domains"]}
 
-JOB_COMPANIES = ["sandpiper productions", "sandpiper team", "bergen logistics"]
+JOB_COMPANIES = ["sandpiper productions", "sandpiper team", "bergen logistics", "aptech staffing", "aptechstaffing"]
 JOB_PERSONAS = ["janet charlie"]
 JOB_PHRASES = ["brand ambassador", "video interview", "online interview", "applicant list",
                "reviewed your resume", "human resources team", "competitive pay rate",
@@ -1339,6 +1339,10 @@ _NOTIFY_RE = re.compile(r"request for correspondence|correspondence request|sent
                         r"|(?:message|request|document|voicemail)s? (?:is |are )?(?:waiting|pending|on hold) for you|messages? (?:could not|couldn't) be delivered")
 
 
+# An employee-benefits list (401k, paid leave, dental and vision) mentions insurance without selling it.
+_JOB_BENEFITS_RE = re.compile(r"\b401\s?\(?k\)?|\bpaid (?:leave|time off)\b|\bemployee benefits\b|\bbenefits (?:plan|package)\b|\bdental,? and vision\b")
+
+
 def _content_module(text_l: str, subject: str, mode: str, styled_text: bool = False):
     sc, fl = 0, []
     def add(p, t):
@@ -1360,7 +1364,8 @@ def _content_module(text_l: str, subject: str, mode: str, styled_text: bool = Fa
     fin = _has(text_l, PG_FINANCIAL)
     if len(fin) >= 2: add(15, f"Money-related lures: {', '.join(fin[:3])}")
     ins = _has(text_l, PG_INSURANCE)
-    if len(ins) >= 2 and re.search(r"\bquotes?\b|\bsave\b|\bsavings\b|\bpremiums?\b|\bqualify\b|\brates?\b|\bcompare\b", text_l): add(18, f"Unsolicited insurance offer: {', '.join(ins[:3])}")
+    if len(ins) >= 2 and re.search(r"\bquotes?\b|\bsave\b|\bsavings\b|\bpremiums?\b|\bqualify\b|\brates?\b|\bcompare\b", text_l) \
+            and not _JOB_BENEFITS_RE.search(text_l): add(18, f"Unsolicited insurance offer: {', '.join(ins[:3])}")
     ad = _has(text_l, PG_ADULT)
     if ad: add(30, f"Adult / romance bait: {', '.join(ad[:3])}")
     if _has(text_l, PG_GREETINGS): add(10, "Generic greeting instead of your name")
@@ -1551,6 +1556,176 @@ def _immigration_module(text_l: str):
             fl.append((rule["points"], rule["text"]))
     return sc, fl
 
+
+
+# "Training and placement" (bench-sales) schemes: a staffing firm says it has an urgent opening, often
+# for international students on OPT/CPT, then charges an upfront "training fee" or "security deposit", promises 100%
+# placement and markets you to vendors. Built from a real 2026 email and follow-up call. Plain data, like IMMIGRATION,
+# so the phone app runs the same rules. A rule scores when every "all" pattern matches and its "unless" pattern doesn't.
+TRN_FEE = (r"\btraining (?:fees?|charges?|costs?|amount)\b|\bfees?\b[^.\n]{0,40}\b(?:for|towards?) (?:the |your |our )?(?:training|course|program)\b"
+           r"|\bcharge (?:you|candidates|trainees)\b[^.\n]{0,40}\b(?:fees?|\$\s?\d|\d+ (?:dollars|usd))"
+           r"|\bpay\b[^.\n]{0,30}\b(?:for|towards?) (?:the |your )?training\b|\btraining\b[^.\n]{0,30}\b(?:costs?|is|for) \$\s?\d"
+           r"|\$\s?\d[\d,]*\s*(?:for (?:the |your )?training|training)\b")
+TRN_FREE = (r"\b(?:no|free|zero|without any)\b[^.\n]{0,12}\btraining (?:fees?|costs?|charges?)\b"
+            r"|\btraining\b[^.\n]{0,25}\b(?:is |are )?(?:free|paid|paid for by|covered by|reimbursed|at no cost)\b"
+            r"|\b(?:we|the company|your employer) (?:pays?|covers?|reimburses?) (?:for )?(?:all |the |your )?training\b")
+TRAINING_SCAM = {
+    "topic": (r"\b(?:placement|placed|recruit\w*|staffing|job|jobs|openings?|position|role|client|resume|vendors?|employer"
+              r"|payroll|career|hiring|bench)\b"),
+    "rules": [
+        {"points": 35, "text": "Charges you for \"training\" before you're placed in a job; real employers and staffing firms pay you, not the other way round",
+         "all": [TRN_FEE], "unless": TRN_FREE},
+        {"points": 20, "text": "Calls the fee a refundable \"security deposit\" paid back with your salary; you only get it back if they ever place you",
+         "all": [r"\b(?:security deposit|deposit|refundable)\b",
+                 r"\b(?:returned|refunded|paid back|given back|return(?:ed)? (?:it )?to you)\b[^.\n]{0,50}\b(?:salary|pay ?check|join|placed|placement|project)\b"
+                 r"|\bwith your (?:first )?(?:salary|paycheck)\b"]},
+        {"points": 20, "text": "Promises guaranteed or \"100%\" placement; no recruiter can promise that a client will hire you",
+         "all": [r"\b(?:100\s?%|hundred percent|guaranteed|assured|sure[- ]shot)\s+(?:job\s+)?(?:placements?|hiring|selection|success rate)\b"
+                 r"|\b(?:placement|job) (?:is )?(?:guaranteed|assured)\b"]},
+        {"points": 20, "text": "Says there's no contract or bond to sign, so you'd have nothing in writing to get your money back",
+         "all": [r"\b(?:no |without (?:any |a )?|do not put you in (?:any |a )?|don'?t put you in (?:any |a )?|(?:don'?t|do not|won'?t) (?:need to |have to )?sign (?:any |a )?)(?:bond|contract)s?\b"
+                 r"|\b(?:bond|contract)s? (?:is |are )?not (?:needed|required)\b",
+                 r"\bfees?\b|\$\s?\d|\bdeposit\b|\bpay\b"]},
+        {"points": 20, "text": "Won't name the client or company you'd actually work for",
+         "all": [r"\b(?:can'?t|cannot|can not|won'?t|unable to|not able to|will not|not allowed to|didn'?t|did not|wouldn'?t|refused to)\s+(?:tell|share|name|disclose|reveal|say|give)\b[^.\n]{0,30}\b(?:client|company|employer)\b"
+                 r"|\b(?:client|company|employer)(?:'s)? name\b[^.\n]{0,30}\b(?:confidential|later|undisclosed|not (?:shared|disclosed))\b"
+                 r"|\b(?:undisclosed|confidential|unnamed) (?:client|employer)\b|\bwithout naming the (?:client|company)\b"]},
+        {"points": 15, "text": "Plans to \"market\" you to vendors after training, how bench-sales schemes send out padded resumes",
+         "all": [r"\bmarket(?:ing)? (?:your|you|the) (?:profile|resume|candidates?)\b|\bmarketing (?:team|process)\b|\bprime vendors?\b"
+                 r"|\btier[- ]?one vendors?\b|\bimplementation partners?\b|\bbdm\b|\bon (?:the|our) bench\b",
+                 r"\btraining\b"]},
+        {"points": 15, "text": "Targets international students on OPT/CPT and promises to look after your visa status",
+         "all": [r"\bopt\s*/\s*cpt\b|\bcpt\s*/\s*opt\b|\bopt (?:extension|approval|students?|candidates?|ead)\b|\bstem[- ]opt\b|\bh-?1b\b|\be-?verif(?:y|ied) company\b",
+                 r"\btraining\b|\bplacement\b"]},
+        {"points": 15, "text": "Promises a skilled job (data scientist, developer, analyst) after only a few weeks of part-time training",
+         "all": [r"\b(?:\d{1,2}|one|two|three|four|five|six|eight)\s*(?:-\s*\d{1,2}\s*)?weeks?\b[^.\n]{0,40}\btraining\b|\btraining\b[^.\n]{0,40}\b(?:\d{1,2}|one|two|three|four|five|six|eight)\s*(?:-\s*\d{1,2}\s*)?weeks?\b",
+                 r"\bdata scien\w*|\bdata analyst\b|\bbusiness analyst\b|\bdevops\b|\bdeveloper\b|\bsoftware engineer\b|\bsalesforce\b|\bjava\b|\bqa (?:testers?|engineers?|analysts?)\b|\bcyber ?security\b|\bcloud engineer\b"]},
+    ]}
+_TRN_RX = {"topic": re.compile(TRAINING_SCAM["topic"]),
+           "rules": [(r, [re.compile(x) for x in r["all"]], re.compile(r["unless"]) if r.get("unless") else None) for r in TRAINING_SCAM["rules"]]}
+
+
+def _training_fee_module(text_l: str):
+    sc, fl = 0, []
+    if not _TRN_RX["topic"].search(text_l):
+        return sc, fl
+    for rule, rxs, unless in _TRN_RX["rules"]:
+        if all(rx.search(text_l) for rx in rxs) and not (unless and unless.search(text_l)):
+            sc += rule["points"]
+            fl.append((rule["points"], rule["text"]))
+    return sc, fl
+
+
+# Where a phone number is from vs. where the company says it is. US/Canadian area codes (from Google's libphonenumber
+# geocoder) map to a state or province. A recruiter for a Texas firm calling from a New Jersey number is a hint, not
+# proof (people keep their numbers when they move), so it scores low. Plain data so the phone app runs the same check.
+PHONE_GEO = {
+    "areas": {
+        "201": "NJ", "202": "DC", "203": "CT", "204": "MB", "205": "AL", "207": "ME", "208": "ID", "209": "CA",
+        "210": "TX", "212": "NY", "213": "CA", "214": "TX", "215": "PA", "216": "OH", "217": "IL", "218": "MN",
+        "219": "IN", "220": "OH", "223": "PA", "224": "IL", "225": "LA", "226": "ON", "227": "MD", "228": "MS",
+        "229": "GA", "231": "MI", "234": "OH", "235": "MO", "236": "BC", "239": "FL", "240": "MD", "248": "MI",
+        "249": "ON", "250": "BC", "251": "AL", "252": "NC", "254": "TX", "256": "AL", "257": "BC", "260": "IN",
+        "262": "WI", "263": "QC", "267": "PA", "269": "MI", "270": "KY", "272": "PA", "273": "QC", "274": "WI",
+        "276": "VA", "279": "CA", "281": "TX", "283": "OH", "289": "ON", "301": "MD", "302": "DE", "303": "CO",
+        "304": "WV", "305": "FL", "306": "SK", "307": "WY", "308": "NE", "309": "IL", "310": "CA", "312": "IL",
+        "313": "MI", "314": "MO", "315": "NY", "316": "KS", "317": "IN", "318": "LA", "319": "IA", "320": "MN",
+        "321": "FL", "323": "CA", "324": "FL", "325": "TX", "326": "OH", "327": "AR", "329": "NY", "330": "OH",
+        "331": "IL", "332": "NY", "334": "AL", "336": "NC", "337": "LA", "339": "MA", "341": "CA", "343": "ON",
+        "346": "TX", "347": "NY", "350": "CA", "351": "MA", "352": "FL", "353": "WI", "354": "QC", "361": "TX",
+        "363": "NY", "364": "KY", "365": "ON", "367": "QC", "368": "AB", "369": "CA", "380": "OH", "382": "ON",
+        "385": "UT", "386": "FL", "401": "RI", "402": "NE", "403": "AB", "404": "GA", "405": "OK", "406": "MT",
+        "407": "FL", "408": "CA", "409": "TX", "410": "MD", "412": "PA", "413": "MA", "414": "WI", "415": "CA",
+        "416": "ON", "417": "MO", "418": "QC", "419": "OH", "423": "TN", "424": "CA", "428": "NB", "430": "TX",
+        "431": "MB", "432": "TX", "434": "VA", "435": "UT", "437": "ON", "438": "QC", "440": "OH", "442": "CA",
+        "443": "MD", "445": "PA", "447": "IL", "448": "FL", "450": "QC", "458": "OR", "463": "IN", "464": "IL",
+        "468": "QC", "469": "TX", "470": "GA", "472": "NC", "474": "SK", "475": "CT", "478": "GA", "479": "AR",
+        "480": "AZ", "484": "PA", "501": "AR", "502": "KY", "503": "OR", "504": "LA", "505": "NM", "506": "NB",
+        "507": "MN", "508": "MA", "510": "CA", "512": "TX", "513": "OH", "514": "QC", "515": "IA", "516": "NY",
+        "517": "MI", "518": "NY", "519": "ON", "520": "AZ", "530": "CA", "531": "NE", "534": "WI", "539": "OK",
+        "540": "VA", "541": "OR", "548": "ON", "551": "NJ", "557": "MO", "559": "CA", "561": "FL", "562": "CA",
+        "563": "IA", "567": "OH", "570": "PA", "571": "VA", "572": "OK", "573": "MO", "574": "IN", "575": "NM",
+        "579": "QC", "580": "OK", "581": "QC", "582": "PA", "584": "MB", "585": "NY", "586": "MI", "587": "AB",
+        "601": "MS", "602": "AZ", "603": "NH", "604": "BC", "605": "SD", "606": "KY", "607": "NY", "608": "WI",
+        "609": "NJ", "610": "PA", "612": "MN", "613": "ON", "614": "OH", "615": "TN", "616": "MI", "617": "MA",
+        "618": "IL", "619": "CA", "620": "KS", "623": "AZ", "626": "CA", "628": "CA", "629": "TN", "630": "IL",
+        "631": "NY", "636": "MO", "639": "SK", "640": "NJ", "641": "IA", "645": "FL", "646": "NY", "647": "ON",
+        "650": "CA", "651": "MN", "656": "FL", "657": "CA", "659": "AL", "660": "MO", "661": "CA", "662": "MS",
+        "667": "MD", "669": "CA", "672": "BC", "678": "GA", "680": "NY", "681": "WV", "682": "TX", "683": "ON",
+        "686": "VA", "689": "FL", "701": "ND", "702": "NV", "703": "VA", "704": "NC", "705": "ON", "706": "GA",
+        "707": "CA", "708": "IL", "709": "NL", "712": "IA", "713": "TX", "714": "CA", "715": "WI", "716": "NY",
+        "717": "PA", "718": "NY", "719": "CO", "720": "CO", "724": "PA", "725": "NV", "726": "TX", "727": "FL",
+        "728": "FL", "730": "IL", "731": "TN", "732": "NJ", "734": "MI", "737": "TX", "738": "CA", "740": "OH",
+        "742": "ON", "743": "NC", "747": "CA", "748": "CO", "753": "ON", "754": "FL", "757": "VA", "760": "CA",
+        "762": "GA", "763": "MN", "765": "IN", "769": "MS", "770": "GA", "771": "DC", "772": "FL", "773": "IL",
+        "774": "MA", "775": "NV", "778": "BC", "779": "IL", "780": "AB", "781": "MA", "782": "NS", "785": "KS",
+        "786": "FL", "801": "UT", "802": "VT", "803": "SC", "804": "VA", "805": "CA", "806": "TX", "807": "ON",
+        "808": "HI", "810": "MI", "812": "IN", "813": "FL", "814": "PA", "815": "IL", "816": "MO", "817": "TX",
+        "818": "CA", "819": "QC", "820": "CA", "821": "SC", "825": "AB", "826": "VA", "828": "NC", "830": "TX",
+        "831": "CA", "832": "TX", "835": "PA", "838": "NY", "839": "SC", "840": "CA", "843": "SC", "845": "NY",
+        "847": "IL", "848": "NJ", "850": "FL", "854": "SC", "856": "NJ", "857": "MA", "858": "CA", "859": "KY",
+        "860": "CT", "862": "NJ", "863": "FL", "864": "SC", "865": "TN", "870": "AR", "872": "IL", "873": "QC",
+        "878": "PA", "879": "NL", "901": "TN", "902": "NS", "903": "TX", "904": "FL", "905": "ON", "906": "MI",
+        "907": "AK", "908": "NJ", "909": "CA", "910": "NC", "912": "GA", "913": "KS", "914": "NY", "915": "TX",
+        "916": "CA", "917": "NY", "918": "OK", "919": "NC", "920": "WI", "925": "CA", "928": "AZ", "929": "NY",
+        "930": "IN", "931": "TN", "934": "NY", "936": "TX", "937": "OH", "938": "AL", "940": "TX", "941": "FL",
+        "942": "ON", "943": "GA", "945": "TX", "947": "MI", "948": "VA", "949": "CA", "951": "CA", "952": "MN",
+        "954": "FL", "956": "TX", "959": "CT", "970": "CO", "971": "OR", "972": "TX", "973": "NJ", "975": "MO",
+        "978": "MA", "979": "TX", "980": "NC", "983": "CO", "984": "NC", "985": "LA", "986": "ID", "989": "MI"},
+    "names": {
+        "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California", "CO": "Colorado",
+        "CT": "Connecticut", "DE": "Delaware", "DC": "Washington DC", "FL": "Florida", "GA": "Georgia", "HI": "Hawaii",
+        "ID": "Idaho", "IL": "Illinois", "IN": "Indiana", "IA": "Iowa", "KS": "Kansas", "KY": "Kentucky",
+        "LA": "Louisiana", "ME": "Maine", "MD": "Maryland", "MA": "Massachusetts", "MI": "Michigan", "MN": "Minnesota",
+        "MS": "Mississippi", "MO": "Missouri", "MT": "Montana", "NE": "Nebraska", "NV": "Nevada",
+        "NH": "New Hampshire", "NJ": "New Jersey", "NM": "New Mexico", "NY": "New York", "NC": "North Carolina",
+        "ND": "North Dakota", "OH": "Ohio", "OK": "Oklahoma", "OR": "Oregon", "PA": "Pennsylvania",
+        "RI": "Rhode Island", "SC": "South Carolina", "SD": "South Dakota", "TN": "Tennessee", "TX": "Texas",
+        "UT": "Utah", "VT": "Vermont", "VA": "Virginia", "WA": "Washington", "WV": "West Virginia", "WI": "Wisconsin",
+        "WY": "Wyoming", "AB": "Alberta", "BC": "British Columbia", "MB": "Manitoba", "NB": "New Brunswick",
+        "NL": "Newfoundland and Labrador", "NS": "Nova Scotia", "ON": "Ontario", "QC": "Quebec", "SK": "Saskatchewan",
+        "PE": "Prince Edward Island"},
+    # companies whose home state is known (from their own website), for messages that don't give an address
+    "companies": {"aptech staffing": "TX", "aptechstaffing": "TX"},
+    # their official websites, so a call that only names the company can be checked against the site's own numbers
+    "sites": {"aptech staffing": "aptechstaffing.com", "aptechstaffing": "aptechstaffing.com"},
+    # "Houston, TX 77024" / "TX 77024" (case-sensitive, on the original text)
+    "place_abbr": [r"\b[A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,3},\s*(AB|AK|AL|AR|AZ|BC|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MB|MD|ME|MI|MN|MO|MS|MT|NB|NC|ND|NE|NH|NJ|NL|NM|NS|NV|NY|OH|OK|ON|OR|PA|PE|QC|RI|SC|SD|SK|TN|TX|UT|VA|VT|WA|WI|WV|WY)(?=\s+\d{5}|\s*[,.;)\n]|\s*$)",
+                   r"\b(AB|AK|AL|AR|AZ|BC|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MB|MD|ME|MI|MN|MO|MS|MT|NB|NC|ND|NE|NH|NJ|NL|NM|NS|NV|NY|OH|OK|ON|OR|PA|PE|QC|RI|SC|SD|SK|TN|TX|UT|VA|VT|WA|WI|WV|WY)\s+\d{5}(?:-\d{4})?\b"],
+    # "based in Houston, Texas" (on the lower-cased text)
+    "place_name": r"\b(?:based|headquartered|located|offices?|hq|head office) (?:is |are )?in (?:[a-z .'-]{2,30}, )?(newfoundland and labrador|prince edward island|british columbia|north carolina|south carolina|massachusetts|new hampshire|west virginia|new brunswick|north dakota|pennsylvania|rhode island|south dakota|saskatchewan|connecticut|mississippi|nova scotia|california|new jersey|new mexico|washington|louisiana|minnesota|tennessee|wisconsin|arkansas|colorado|delaware|illinois|kentucky|maryland|michigan|missouri|nebraska|new york|oklahoma|virginia|manitoba|alabama|arizona|florida|georgia|indiana|montana|vermont|wyoming|alberta|ontario|alaska|hawaii|kansas|nevada|oregon|quebec|idaho|maine|texas|iowa|ohio|utah)\b",
+    "toll_free": ["800", "833", "844", "855", "866", "877", "888"],
+}
+_GEO_RX = {"abbr": [re.compile(x) for x in PHONE_GEO["place_abbr"]], "name": re.compile(PHONE_GEO["place_name"])}
+_GEO_BY_NAME = {v.lower(): k for k, v in PHONE_GEO["names"].items()}
+
+
+def _nanp(num: str) -> str:
+    d = re.sub(r"\D", "", num or "")
+    if len(d) == 11 and d.startswith("1"):
+        d = d[1:]
+    return d if len(d) == 10 else ""
+
+
+def _phone_geo_module(text: str, text_l: str, sender: str):
+    """Flags a phone number from a different state or province than the one the company says it's in."""
+    home = set()
+    for rx in _GEO_RX["abbr"]:
+        home |= {m.group(1) for m in rx.finditer(text)}
+    home |= {_GEO_BY_NAME[m.group(1)] for m in _GEO_RX["name"].finditer(text_l)}
+    home |= {PHONE_GEO["companies"][c] for c in _has(text_l, list(PHONE_GEO["companies"]))}
+    if not home:
+        return 0, []
+    caller = _nanp(sender) if not re.search(r"[a-z@]", (sender or "").lower()) else ""
+    nums = list(dict.fromkeys(([caller] if caller else []) + [n for n in map(_nanp, extract_phones(normalize_text(text))) if n]))
+    placed = [(n, PHONE_GEO["areas"].get(n[:3])) for n in nums if n[:3] not in PHONE_GEO["toll_free"]]
+    placed = [(n, st) for n, st in placed if st]
+    away = [(n, st) for n, st in placed if st not in home]
+    if not away or not (caller and caller == away[0][0] or len(away) == len(placed)):
+        return 0, []  # the caller's number, or every number given, must be from somewhere else
+    n, st = away[0]
+    where = " / ".join(PHONE_GEO["names"][h] for h in sorted(home))
+    return 15, [(15, f"Phone number ({n[:3]}) {n[3:6]}-{n[6:]} is from {PHONE_GEO['names'][st]}, but the company says it's in {where}")]
 
 # ══════════════════════════════════════════════════════════════════════════════
 # LANGUAGES — detect the message's language and apply scam rules written in it
@@ -2140,6 +2315,11 @@ PG_ACTIONS["Immigration / visa fee scam"] = [
     "Check your eligibility for free on the government's own immigration website (for Canada: canada.ca) and pay government fees only there.",
     "Before paying any consultant, look up their name and licence number on the official register (for Canada: college-ic.ca; for jobs from Pakistan: a BEOE-licensed promoter).",
     "Report it (see where to report below), and warn family members who may be asked to pay."]
+PG_ACTIONS["Pay-to-train job scam"] = [
+    "Don't pay a \"training fee\" or \"security deposit\" to get a job; real employers and staffing firms pay you.",
+    "Ask for the client's name, a written job description and a signed offer letter before anything else; a real recruiter can give all three.",
+    "Never let anyone send out a resume with experience you don't have; it can cost you the job later, and your visa status if you're on OPT.",
+    "If you're an international student, check with your school's international student office (DSO) before accepting, then report it (see below)."]
 PG_ACTIONS["Spoofed email (failed authentication)"] = [
     "Don't click links, open attachments or reply — the sender's address is forged.",
     "Go to the real company's site or app by typing the address yourself.",
@@ -2271,7 +2451,7 @@ PG_REPORT_TOPICS = {
     "Suspicious link": ["online"], "Known dangerous link": ["online"], "Social media account takeover": ["online"],
     "Toll / delivery fee scam": ["online", "bank"], "Prize or benefit scam": ["bank"], "Government impersonation": ["bank"],
     "Utility shut-off scam": ["bank"], "Health / miracle-cure spam": ["online"],
-    "Immigration / visa fee scam": ["immigration", "bank"],
+    "Immigration / visa fee scam": ["immigration", "bank"], "Pay-to-train job scam": ["online", "bank"],
 }
 
 PG_DEFAULT_ACTIONS = {"call": ["Hang up and call the organisation back on a number you look up yourself.",
@@ -2449,6 +2629,51 @@ def ai_assess(scan: dict) -> list[dict]:
 # function in here; without one, scans use the offline rules only. Signature: (links, mode) -> dict | None.
 PG_LINK_INTEL = None
 
+# Optional live check of the company's own website: the server plugs in a function that downloads the site's home and
+# contact pages and returns the phone numbers listed there (10-digit US/Canadian), or None if it couldn't be read.
+# Signature: (domain) -> list[str] | None.
+PG_SITE_PHONES = None
+
+
+def _fmt_nanp(n: str) -> str:
+    return f"({n[:3]}) {n[3:6]}-{n[6:]}"
+
+
+def company_domains(sn: dict, text_l: str, links: list[dict]) -> list[str]:
+    """The company's own website, from the sender's address, the links in the message, or a known company named in it."""
+    out = []
+    def add(d):
+        d = _registered_domain(d or "")
+        if d and d not in out and d not in FREEMAIL and d not in RECRUITING_PLATFORMS and d not in PG_SHORTENERS \
+                and d not in PG_NEVER_LEARN and not any(d in v for v in PG_BRANDS.values()) and not d.endswith(".example"):
+            out.append(d)
+    if sn.get("kind") == "email":
+        add(sn.get("domain"))
+    for ln in links[:6]:
+        add(ln.get("domain"))
+    for c in _has(text_l, list(PHONE_GEO["sites"])):
+        add(PHONE_GEO["sites"][c])
+    return out[:2]
+
+
+def site_phone_compare(msg_nums: list[str], caller: str, sites: dict) -> tuple[int, list]:
+    """Compares the numbers in a message with the ones on the company's website. sites: {domain: [10-digit numbers]}."""
+    sites = {d: [n for n in dict.fromkeys(nums) if len(n) == 10] for d, nums in sites.items() if nums}
+    if not sites or not msg_nums:
+        return 0, []
+    listed = {n: d for d, nums in sites.items() for n in nums}
+    check = caller if caller in msg_nums else msg_nums[0]
+    match = next((n for n in ([check] + msg_nums) if n in listed), None)
+    if match and (not caller or caller == match):
+        return -10, [(-10, f"Phone number {_fmt_nanp(match)} matches the one listed on {listed[match]}")]
+    dom, nums = next(iter(sites.items()))
+    site_states = {PHONE_GEO["areas"].get(n[:3]) for n in nums} - {None}
+    st = PHONE_GEO["areas"].get(check[:3])
+    if st and site_states and st not in site_states:
+        where = " / ".join(sorted(PHONE_GEO["names"][x] for x in site_states))
+        return 25, [(25, f"Phone number {_fmt_nanp(check)} from {PHONE_GEO['names'][st]} isn't on {dom}, whose own numbers are from {where}")]
+    return 15, [(15, f"Phone number {_fmt_nanp(check)} isn't on {dom}, which lists {_fmt_nanp(nums[0])}")]
+
 
 # ── WhatsApp "Export chat" files: .txt (Android) or a .zip holding _chat.txt (iPhone) ──
 _WA_STAMP = re.compile(r"^\[?(\d{1,4}[./-]\d{1,2}(?:[./-]\d{1,4})?),?\s+(\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s?[ap]\.?\s?m\.?)?)\]?\s*(?:[-–]\s+)?", re.I)
@@ -2570,6 +2795,8 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
     lure_sc, lure_fl, kinds = _lure_module(text_l, links, phones)
     take("Lure detector", (lure_sc, lure_fl))
     imm_sc = take("Immigration-scam detector", _immigration_module(text_l))
+    trn_sc = take("Training-fee detector", _training_fee_module(text_l))
+    take("Phone-number check", _phone_geo_module(subject + "\n" + body, text_l, raw_sender if mode in ("call", "sms") else ""))
     vish_sc, vish_fl, vkinds = _vishing_module(text_l)
     take("Phone-scam detector", (vish_sc, vish_fl))
     hdr_sc = take("Email headers", _header_module(sn, headers))
@@ -2582,6 +2809,17 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
     if intel:
         take("Live link check", (intel["score"], intel["flags"]))
         hard = hard or bool(intel.get("hard"))
+    site_nums = None
+    if PG_SITE_PHONES:
+        caller = _nanp(raw_sender) if mode in ("call", "sms") and not re.search(r"[a-z@]", (raw_sender or "").lower()) else ""
+        msg_nums = list(dict.fromkeys(([caller] if caller else []) + [n for n in map(_nanp, phones) if n]))
+        doms = company_domains(sn, text_l, links) if msg_nums else []
+        if doms:
+            site_nums = {d: v for d, v in ((d, PG_SITE_PHONES(d)) for d in doms) if v is not None}
+            site_sc = take("Company website check", site_phone_compare(msg_nums, caller, site_nums))
+            if site_sc == 25 and modules.get("Phone-number check"):  # the website check already says the number is from another state
+                modules["Phone-number check"] = 0
+                flags[:] = [f for f in flags if f["module"] != "Phone-number check"]
 
     score = sum(modules.values())
     if not hard and sn["value"] and PG_STORE.allowed("senders", sn["value"]):
@@ -2596,6 +2834,8 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
         category = "Known dangerous link"
     elif imp_sc >= 45:
         category = "Fake recruiter (employer impersonation)"
+    elif trn_sc >= 40 and trn_sc >= imm_sc and trn_sc >= vish_sc:
+        category = "Pay-to-train job scam"
     elif imm_sc >= 40 and imm_sc >= vish_sc:
         category = "Immigration / visa fee scam"
     elif ml_sc >= 40 and "immigration" in mkinds:
@@ -2676,7 +2916,7 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
             "impersonation": {k: imp_case[k] for k in ("employer", "official_domains", "lookalike_domains", "reported",
                                                         "status", "verify", "note")} if imp_case else None,
             "feedback": None, "language": language, "ui_lang": lang if lang in UI_LANGS else "en",
-            "link_checks": intel.get("checks") if intel else None}
+            "link_checks": intel.get("checks") if intel else None, "site_phones": site_nums}
     opinions = ai_assess(scan)
     valid = [o for o in opinions if "score" in o]
     final = score
@@ -2744,6 +2984,9 @@ PG_EXAMPLES = [
     {"key": "imm-fee", "title": "Immigration \"assessment fee\" email", "tag": "PHISH", "mode": "email",
      "sender": "Dana Fields <dana.fields@mail.mapleroute.example>", "subject": "Maple Route, About the process",
      "body": "Good Day Jordan Lee,\nTo immigrate to Canada, here are the steps you need to follow:\n1. Pay your application fees: Pay the required fees to start the assessment on your visa application. Payments are accepted only by debit or credit cards (Visa and MasterCard).\nPersonalized Immigration Assessment - 950 CAD$\nMinimal first Installment - 300 CAD$\nSecond Installment - 650 CAD$\n2. You will gain access to the Online Immigration System (OIS) to track your application.\n9. Receive confirmation from the Canadian Government.\nIt is recommended to consult official government federal corporations like ours for accurate and up-to-date information.\nDana Fields, Immigration Agent"},
+    {"key": "pay-train", "title": "Pay-to-train \"placement\" email", "tag": "JOB", "mode": "email",
+     "sender": "Ravi Kumar <ravi@northpeakstaffing.example>", "subject": "URGENT OPENING in NORTHPEAK STAFFING",
+     "body": "Hello Jordan,\nGreetings from NORTHPEAK STAFFING. We are serving Fortune 500+ organizations all over the USA.\nTRAINING PROCESS: We do not put you in any bond or contract because we charge you an upfront fee of $600 for your training which acts as a security deposit, as it will be returned to you with your salary when you join our client's project.\nMARKETING & PLACEMENT: Strong marketing team with reach to all the prime vendors, resulting in assured placement in 4-6 weeks after we get the OPT/CPT approval.\nSend me your updated resume ASAP.\nRavi Kumar, US IT Recruiter"},
     {"key": "roman-urdu-call", "title": "Roman Urdu: bank caller", "tag": "PHISH", "mode": "call", "sender": "+92 300 1234567", "subject": "",
      "body": "Assalam o alaikum, main bank se baat kar raha hoon. Aap ka account block ho gaya hai, foran apne mobile par aaya hua code bata dein."},
 ]

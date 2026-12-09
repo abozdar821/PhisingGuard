@@ -584,6 +584,47 @@ check("Canada and Pakistan list where to report immigration scams",
       and "immigration" in cfg["report_topics"].get("Immigration / visa fee scam", []))
 print(f"\n{len(fails)} failures (after immigration checks)", fails)
 
+# ── pay-to-train "training and placement" job scams (bench-sales firms that charge an upfront training fee) ──
+ex = next(e for e in m.PG_EXAMPLES if e["key"] == "pay-train")
+r = scan("email", ex["body"], ex["sender"], ex["subject"])
+check("'$600 training fee as security deposit' placement email → likely scam, own category", r.get("score", 0) >= 55 and r.get("category") == "Pay-to-train job scam", (r.get("score"), r.get("category")))
+check("…flags the fee, the 'security deposit', and 'no bond or contract'", any("training" in f and "Charges you" in f for f in r["ftext"])
+      and any("security deposit" in f for f in r["ftext"]) and any("no contract or bond" in f for f in r["ftext"]), r["ftext"])
+call = scan("call", "He quoted my resume and said there is an urgent Data Scientist opening at a client, but he can't tell me the client name. "
+            "100% placement, no contract or bond needs to be signed. 6 weeks training, 2 hours a week, $600 for training. Payroll by their company.")
+check("recruiter call: unnamed client + 100% placement + $600 training → likely scam", call.get("score", 0) >= 55 and call.get("category") == "Pay-to-train job scam", (call.get("score"), call["ftext"]))
+paid = scan("email", "Welcome aboard! Your two weeks of onboarding training are paid, and the company covers all training costs.", "HR <hr@logistics.example>", "First day details")
+check("an employer that pays for training isn't flagged", paid.get("score", 100) < 30, (paid.get("score"), paid["ftext"]))
+benefits = scan("email", "Your offer includes medical, dental and vision coverage, a life insurance policy, 401k matching and 15 days of paid leave. "
+                "Base salary is $72,000 at a competitive rate.", "HR <hr@company.example>", "Your offer")
+check("an offer letter's benefits list isn't 'insurance marketing spam'", benefits.get("category") != "Insurance marketing spam" and benefits.get("score", 100) < 30, (benefits.get("score"), benefits["ftext"]))
+check("Aptech Staffing (BBB Scam Tracker 902118) is a known job-scam company", "aptech staffing" in m.JOB_COMPANIES)
+geo = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 551-230-0732")
+check("a New Jersey number calling for a Texas company is flagged", any("New Jersey" in f and "Texas" in f for f in geo["ftext"]), geo["ftext"])
+same = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 972-427-7340")
+check("…a Texas number for the same company isn't", not any("is from" in f for f in same["ftext"]), same["ftext"])
+mail = scan("email", "We are based in Houston, Texas. Call me at 201-555-0100.", "a@firm.example", "Hello")
+check("an email that says Texas but gives only a New Jersey number is flagged", any("New Jersey" in f for f in mail["ftext"]), mail["ftext"])
+tn = scan("email", "We help with H1B, TN Sponsorships. Call 201-555-0100.", "a@firm.example", "Hello")
+check("'TN Sponsorships' isn't read as Tennessee", not any("Tennessee" in f for f in tn["ftext"]), tn["ftext"])
+free = scan("email", "Headquartered in New York. Toll free 1-800-555-0100.", "a@firm.example", "Hello")
+check("toll-free numbers have no state", not any("is from" in f for f in free["ftext"]), free["ftext"])
+# company website check (offline: the site's numbers are faked; the server downloads them for real)
+check("phone numbers are read from a web page (tel: links and text, not scripts)",
+      m.page_phones('<a href="tel:+19724277340">+1 (972) 427-7340</a><script>x="555-123-4567"</script>') == ["9724277340"])
+_site = m.PG_SITE_PHONES
+m.PG_SITE_PHONES = lambda d: {"aptechstaffing.com": ["9724277340"]}.get(d)
+web_nj = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 551-230-0732")
+check("a New Jersey caller whose number isn't on the Texas company's website is flagged once",
+      any("isn't on aptechstaffing.com" in f and "Texas" in f for f in web_nj["ftext"]) and not any("company says" in f for f in web_nj["ftext"]), web_nj["ftext"])
+web_ok = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 972-427-7340")
+check("…the number listed on the website counts in its favour", any("matches the one listed on aptechstaffing.com" in f for f in web_ok["ftext"]), web_ok["ftext"])
+check("…and the website's numbers are kept with the scan", web_ok.get("site_phones") == {"aptechstaffing.com": ["9724277340"]}, web_ok.get("site_phones"))
+m.PG_SITE_PHONES = _site
+check("free mail and hiring platforms are never treated as the company's website",
+      m.company_domains({"kind": "email", "domain": "gmail.com"}, "apply at", [{"domain": "greenhouse.io"}]) == [])
+print(f"\n{len(fails)} failures (after pay-to-train checks)", fails)
+
 # ── documents with pictures and charts: scanned PDFs, screenshots pasted into PDFs / Word, chart clutter ──
 import io as _io, zipfile as _zipfile, shutil as _sh2
 check("chart axis rows are clutter", all(m.chart_noise(x) for x in ["0 20 40 60 80 100", "Jan Feb Mar Apr May Jun", "Q1 Q2 Q3 Q4", "$0 $5k $10k $15k", "10% 20% 30%"]))
