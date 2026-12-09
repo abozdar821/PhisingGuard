@@ -1687,6 +1687,8 @@ PHONE_GEO = {
         "PE": "Prince Edward Island"},
     # companies whose home state is known (from their own website), for messages that don't give an address
     "companies": {"aptech staffing": "TX", "aptechstaffing": "TX"},
+    # their official websites, so a call that only names the company can be checked against the site's own numbers
+    "sites": {"aptech staffing": "aptechstaffing.com", "aptechstaffing": "aptechstaffing.com"},
     # "Houston, TX 77024" / "TX 77024" (case-sensitive, on the original text)
     "place_abbr": [r"\b[A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,3},\s*(AB|AK|AL|AR|AZ|BC|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MB|MD|ME|MI|MN|MO|MS|MT|NB|NC|ND|NE|NH|NJ|NL|NM|NS|NV|NY|OH|OK|ON|OR|PA|PE|QC|RI|SC|SD|SK|TN|TX|UT|VA|VT|WA|WI|WV|WY)(?=\s+\d{5}|\s*[,.;)\n]|\s*$)",
                    r"\b(AB|AK|AL|AR|AZ|BC|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MB|MD|ME|MI|MN|MO|MS|MT|NB|NC|ND|NE|NH|NJ|NL|NM|NS|NV|NY|OH|OK|ON|OR|PA|PE|QC|RI|SC|SD|SK|TN|TX|UT|VA|VT|WA|WI|WV|WY)\s+\d{5}(?:-\d{4})?\b"],
@@ -2627,6 +2629,51 @@ def ai_assess(scan: dict) -> list[dict]:
 # function in here; without one, scans use the offline rules only. Signature: (links, mode) -> dict | None.
 PG_LINK_INTEL = None
 
+# Optional live check of the company's own website: the server plugs in a function that downloads the site's home and
+# contact pages and returns the phone numbers listed there (10-digit US/Canadian), or None if it couldn't be read.
+# Signature: (domain) -> list[str] | None.
+PG_SITE_PHONES = None
+
+
+def _fmt_nanp(n: str) -> str:
+    return f"({n[:3]}) {n[3:6]}-{n[6:]}"
+
+
+def company_domains(sn: dict, text_l: str, links: list[dict]) -> list[str]:
+    """The company's own website, from the sender's address, the links in the message, or a known company named in it."""
+    out = []
+    def add(d):
+        d = _registered_domain(d or "")
+        if d and d not in out and d not in FREEMAIL and d not in RECRUITING_PLATFORMS and d not in PG_SHORTENERS \
+                and d not in PG_NEVER_LEARN and not any(d in v for v in PG_BRANDS.values()) and not d.endswith(".example"):
+            out.append(d)
+    if sn.get("kind") == "email":
+        add(sn.get("domain"))
+    for ln in links[:6]:
+        add(ln.get("domain"))
+    for c in _has(text_l, list(PHONE_GEO["sites"])):
+        add(PHONE_GEO["sites"][c])
+    return out[:2]
+
+
+def site_phone_compare(msg_nums: list[str], caller: str, sites: dict) -> tuple[int, list]:
+    """Compares the numbers in a message with the ones on the company's website. sites: {domain: [10-digit numbers]}."""
+    sites = {d: [n for n in dict.fromkeys(nums) if len(n) == 10] for d, nums in sites.items() if nums}
+    if not sites or not msg_nums:
+        return 0, []
+    listed = {n: d for d, nums in sites.items() for n in nums}
+    check = caller if caller in msg_nums else msg_nums[0]
+    match = next((n for n in ([check] + msg_nums) if n in listed), None)
+    if match and (not caller or caller == match):
+        return -10, [(-10, f"Phone number {_fmt_nanp(match)} matches the one listed on {listed[match]}")]
+    dom, nums = next(iter(sites.items()))
+    site_states = {PHONE_GEO["areas"].get(n[:3]) for n in nums} - {None}
+    st = PHONE_GEO["areas"].get(check[:3])
+    if st and site_states and st not in site_states:
+        where = " / ".join(sorted(PHONE_GEO["names"][x] for x in site_states))
+        return 25, [(25, f"Phone number {_fmt_nanp(check)} from {PHONE_GEO['names'][st]} isn't on {dom}, whose own numbers are from {where}")]
+    return 15, [(15, f"Phone number {_fmt_nanp(check)} isn't on {dom}, which lists {_fmt_nanp(nums[0])}")]
+
 
 # ── WhatsApp "Export chat" files: .txt (Android) or a .zip holding _chat.txt (iPhone) ──
 _WA_STAMP = re.compile(r"^\[?(\d{1,4}[./-]\d{1,2}(?:[./-]\d{1,4})?),?\s+(\d{1,2}[:.]\d{2}(?:[:.]\d{2})?(?:\s?[ap]\.?\s?m\.?)?)\]?\s*(?:[-–]\s+)?", re.I)
@@ -2762,6 +2809,17 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
     if intel:
         take("Live link check", (intel["score"], intel["flags"]))
         hard = hard or bool(intel.get("hard"))
+    site_nums = None
+    if PG_SITE_PHONES:
+        caller = _nanp(raw_sender) if mode in ("call", "sms") and not re.search(r"[a-z@]", (raw_sender or "").lower()) else ""
+        msg_nums = list(dict.fromkeys(([caller] if caller else []) + [n for n in map(_nanp, phones) if n]))
+        doms = company_domains(sn, text_l, links) if msg_nums else []
+        if doms:
+            site_nums = {d: v for d, v in ((d, PG_SITE_PHONES(d)) for d in doms) if v is not None}
+            site_sc = take("Company website check", site_phone_compare(msg_nums, caller, site_nums))
+            if site_sc == 25 and modules.get("Phone-number check"):  # the website check already says the number is from another state
+                modules["Phone-number check"] = 0
+                flags[:] = [f for f in flags if f["module"] != "Phone-number check"]
 
     score = sum(modules.values())
     if not hard and sn["value"] and PG_STORE.allowed("senders", sn["value"]):
@@ -2858,7 +2916,7 @@ def phishguard_scan(mode: str, sender: str, subject: str, body: str, headers: di
             "impersonation": {k: imp_case[k] for k in ("employer", "official_domains", "lookalike_domains", "reported",
                                                         "status", "verify", "note")} if imp_case else None,
             "feedback": None, "language": language, "ui_lang": lang if lang in UI_LANGS else "en",
-            "link_checks": intel.get("checks") if intel else None}
+            "link_checks": intel.get("checks") if intel else None, "site_phones": site_nums}
     opinions = ai_assess(scan)
     valid = [o for o in opinions if "score" in o]
     final = score

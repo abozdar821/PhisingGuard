@@ -1006,6 +1006,9 @@ TEMPLATES = [
     ["{0} (scanned PDF)", "{0} (PDF escaneado)", "{0} (اسکین شدہ PDF)", "{0} (स्कैन किया गया PDF)"],
     ["{0} (pictures)", "{0} (imágenes)", "{0} (تصاویر)", "{0} (तस्वीरें)"],
     ["Phone number {0} is from {1}, but the company says it's in {2}", "El número {0} es de {1}, pero la empresa dice que está en {2}", "فون نمبر {0} {1} کا ہے، لیکن کمپنی کہتی ہے کہ وہ {2} میں ہے", "फ़ोन नंबर {0} {1} का है, लेकिन कंपनी कहती है कि वह {2} में है"],
+    ["Phone number {0} from {1} isn't on {2}, whose own numbers are from {3}", "El número {0} de {1} no aparece en {2}, cuyos propios números son de {3}", "{1} کا فون نمبر {0} {2} پر موجود نہیں، جس کے اپنے نمبر {3} کے ہیں", "{1} का फ़ोन नंबर {0} {2} पर नहीं है, जिसके अपने नंबर {3} के हैं"],
+    ["Phone number {0} isn't on {1}, which lists {2}", "El número {0} no aparece en {1}, que indica {2}", "فون نمبر {0} {1} پر موجود نہیں، وہاں {2} درج ہے", "फ़ोन नंबर {0} {1} पर नहीं है, वहाँ {2} दिया गया है"],
+    ["Phone number {0} matches the one listed on {1}", "El número {0} coincide con el que figura en {1}", "فون نمبر {0} {1} پر درج نمبر سے ملتا ہے", "फ़ोन नंबर {0} {1} पर दिए गए नंबर से मेल खाता है"],
 ]
 
 ACTIONS = [
@@ -1238,6 +1241,7 @@ ACTIONS = [
      "فراڈ کی کوئی واضح علامت نہیں ملی۔ پھر بھی، جو کوڈ یا پاس ورڈ آپ نے خود نہیں مانگا، وہ کبھی کسی کو نہ بتائیں۔",
      "धोखाधड़ी के कोई पक्के संकेत नहीं मिले। फिर भी, जो कोड या पासवर्ड आपने खुद नहीं माँगा, उसे कभी किसी को न बताएँ।"],
     # pay-to-train "training and placement" job scams
+    ["Company website check", "Revisión del sitio web de la empresa", "کمپنی کی ویب سائٹ کی جانچ", "कंपनी की वेबसाइट जाँच"],
     ["Phone-number check", "Revisión del número de teléfono", "فون نمبر کی جانچ", "फ़ोन नंबर जाँच"],
     ["Pay-to-train job scam", "Estafa de empleo con pago por capacitación", "ٹریننگ فیس والا نوکری فراڈ", "ट्रेनिंग फीस वाला नौकरी धोखा"],
     ["Training-fee detector", "Detector de tarifas de capacitación", "ٹریننگ فیس ڈیٹیکٹر", "ट्रेनिंग फीस डिटेक्टर"],

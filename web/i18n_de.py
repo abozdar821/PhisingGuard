@@ -648,6 +648,7 @@ DE = {
     "If you already entered card details, call your bank to block the card.": "Wenn Sie schon Kartendaten eingegeben haben, rufen Sie Ihre Bank an, um die Karte sperren zu lassen.",
     "No strong scam signals found. Still, never share codes or passwords you didn't request.": "Keine deutlichen Betrugssignale gefunden. Geben Sie trotzdem nie Codes oder Passwörter weiter, die Sie nicht selbst angefordert haben.",
     # pay-to-train "training and placement" job scams
+    "Company website check": "Prüfung der Firmenwebsite",
     "Phone-number check": "Telefonnummern-Prüfung",
     "Pay-to-train job scam": "Jobbetrug mit bezahlter Schulung",
     "Training-fee detector": "Schulungsgebühren-Erkennung",
@@ -766,4 +767,7 @@ DE_TEMPLATES = [
     "{0} (gescanntes PDF)",
     "{0} (Bilder)",
     "Die Telefonnummer {0} stammt aus {1}, aber die Firma sagt, sie sitze in {2}",
+    "Die Telefonnummer {0} aus {1} steht nicht auf {2}; die eigenen Nummern dort stammen aus {3}",
+    "Die Telefonnummer {0} steht nicht auf {1}; dort ist {2} angegeben",
+    "Die Telefonnummer {0} stimmt mit der auf {1} angegebenen überein",
 ]

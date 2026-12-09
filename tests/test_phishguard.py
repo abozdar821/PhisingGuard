@@ -609,6 +609,20 @@ tn = scan("email", "We help with H1B, TN Sponsorships. Call 201-555-0100.", "a@f
 check("'TN Sponsorships' isn't read as Tennessee", not any("Tennessee" in f for f in tn["ftext"]), tn["ftext"])
 free = scan("email", "Headquartered in New York. Toll free 1-800-555-0100.", "a@firm.example", "Hello")
 check("toll-free numbers have no state", not any("is from" in f for f in free["ftext"]), free["ftext"])
+# company website check (offline: the site's numbers are faked; the server downloads them for real)
+check("phone numbers are read from a web page (tel: links and text, not scripts)",
+      m.page_phones('<a href="tel:+19724277340">+1 (972) 427-7340</a><script>x="555-123-4567"</script>') == ["9724277340"])
+_site = m.PG_SITE_PHONES
+m.PG_SITE_PHONES = lambda d: {"aptechstaffing.com": ["9724277340"]}.get(d)
+web_nj = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 551-230-0732")
+check("a New Jersey caller whose number isn't on the Texas company's website is flagged once",
+      any("isn't on aptechstaffing.com" in f and "Texas" in f for f in web_nj["ftext"]) and not any("company says" in f for f in web_nj["ftext"]), web_nj["ftext"])
+web_ok = scan("call", "Hi, this is Sameer from Aptech Staffing about a job opening.", "+1 972-427-7340")
+check("…the number listed on the website counts in its favour", any("matches the one listed on aptechstaffing.com" in f for f in web_ok["ftext"]), web_ok["ftext"])
+check("…and the website's numbers are kept with the scan", web_ok.get("site_phones") == {"aptechstaffing.com": ["9724277340"]}, web_ok.get("site_phones"))
+m.PG_SITE_PHONES = _site
+check("free mail and hiring platforms are never treated as the company's website",
+      m.company_domains({"kind": "email", "domain": "gmail.com"}, "apply at", [{"domain": "greenhouse.io"}]) == [])
 print(f"\n{len(fails)} failures (after pay-to-train checks)", fails)
 
 # ── documents with pictures and charts: scanned PDFs, screenshots pasted into PDFs / Word, chart clutter ──
